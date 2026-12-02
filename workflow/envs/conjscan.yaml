@@ -1,0 +1,7 @@
+name: conjscan
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - macsyfinder>=2.1.4

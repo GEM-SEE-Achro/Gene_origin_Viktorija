@@ -21,6 +21,14 @@ include: "rules/eggnog.smk"
 
 include: "rules/genomad.smk"
 
+include: "rules/defensefinder.smk"
+
+include: "rules/isescan.smk"
+
+include: "rules/integron_finder.smk"
+
+include: "rules/conjscan.smk"
+
 include: "rules/metagraph.smk"
 
 include: "rules/generate_report.smk"
