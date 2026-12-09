@@ -71,6 +71,13 @@ rebase:
   mincov: 50
   threads: 8
 
+plsdb:
+  db: "../../databases/plsdb"
+  update: false
+  minid: 50
+  mincov: 50
+  threads: 8
+
 # Parameters for metagraph
 metagraph:
   run: true
