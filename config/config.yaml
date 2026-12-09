@@ -64,6 +64,13 @@ conjscan:
   db: "../../databases/conjscan_db"
   threads: 8
 
+rebase:
+  db: "../../databases/rebase"
+  update: false
+  minid: 50
+  mincov: 50
+  threads: 8
+
 # Parameters for metagraph
 metagraph:
   run: true
