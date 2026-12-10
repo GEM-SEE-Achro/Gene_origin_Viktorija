@@ -13,6 +13,8 @@ rule extract_genes:
         integrons = "results/{sample}/integron_finder/Results_Integron_Finder_bakta/bakta.integrons",
         conjscan_chromosome = "results/{sample}/conjscan/Chromosome/best_solution.tsv",
         conjscan_plasmids = "results/{sample}/conjscan/Plasmids/best_solution.tsv",
+        rebase_hits = "results/{sample}/rebase/rebase_hits.tsv",
+        plsdb_hits = "results/{sample}/plsdb/plsdb_hits.tsv",
         bakta_fna = "results/{sample}/bakta/bakta.fna"
     output:
         output_fasta = "results/{sample}/metagraph/extracted_genes.fasta",

@@ -20,6 +20,8 @@ isescan_tsv = snakemake.input.isescan_tsv
 integrons_file = snakemake.input.integrons
 conjscan_chromosome = snakemake.input.conjscan_chromosome
 conjscan_plasmids = snakemake.input.conjscan_plasmids
+rebase_hits = snakemake.input.rebase_hits
+plsdb_hits = snakemake.input.plsdb_hits
 bakta_fna = snakemake.input.bakta_fna
 fasta_output = snakemake.output.output_fasta
 selected_genes_tsv = snakemake.output.selected_genes
@@ -120,6 +122,20 @@ if "defense" in gene_groups:
     defense_df = read_table(defensefinder_genes)
     if not defense_df.empty:
         add(set(defense_df['hit_id']), "defense")
+
+# Locus tags (first column) of a DIAMOND/BLAST result file; empty set if the file is empty.
+# Read line by line, because the REBASE file has a variable number of columns (tabs in its headers).
+def hit_locus_tags(path):
+    with open(path) as f:
+        return {line.split('\t', 1)[0] for line in f if line.strip()}
+
+# Restriction-modification enzymes matched in REBASE count as defense genes, with their own reason
+if "defense" in gene_groups:
+    add(hit_locus_tags(rebase_hits), "rebase")
+
+# Genes found on known PLSDB plasmids (identity/coverage thresholds are applied in the BLAST search)
+if "plsdb" in gene_groups:
+    add(hit_locus_tags(plsdb_hits), "plsdb")
 
 # Mobile genetic elements: genes inside IS elements (ISEScan), integrons (IntegronFinder)
 # and conjugative / mobilizable systems (CONJScan). One group in the config, separate reasons in selected_by.

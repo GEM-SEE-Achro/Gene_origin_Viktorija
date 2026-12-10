@@ -94,7 +94,8 @@ metagraph:
     #   plasmid - genes overlapping PlasmidFinder hits or geNomad plasmid regions
     #   virus - genes in geNomad viral regions
     #   cog:LETTERS - genes with any of these COG categories, e.g. "cog:VX" or "cog:L"
-    #   defense - genes of anti-phage defense systems (DefenseFinder)
+    #   defense - genes of anti-phage defense systems (DefenseFinder) and restriction-modification enzymes (REBASE)
+    #   plsdb - genes found on known plasmids (PLSDB, BLASTn)
     #   mge - genes inside mobile genetic elements: IS elements (ISEScan), integrons (IntegronFinder)
     #         and conjugative / mobilizable systems (CONJScan)
     groups: ["amr", "plasmid", "virus", "cog:VX", "defense", "mge"]
