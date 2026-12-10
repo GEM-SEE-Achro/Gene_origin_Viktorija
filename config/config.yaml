@@ -50,6 +50,34 @@ genomad:
   db: "../../databases/genomad_db"
   threads: 8
 
+defensefinder:
+  db: "../../databases/defensefinder_db"
+  threads: 8
+
+isescan:
+  threads: 8
+
+integron_finder:
+  threads: 4
+
+conjscan:
+  db: "../../databases/conjscan_db"
+  threads: 8
+
+rebase:
+  db: "../../databases/rebase"
+  update: false
+  minid: 50
+  mincov: 50
+  threads: 8
+
+plsdb:
+  db: "../../databases/plsdb"
+  update: false
+  minid: 50
+  mincov: 50
+  threads: 8
+
 # Parameters for metagraph
 metagraph:
   run: true
@@ -59,6 +87,8 @@ metagraph:
   node_labels: ["superkingdom_bacteria", "order_enterobacterales",
                 "escherichia_coli", "salmonella_enterica",
                 "genus_klebsiella", "genus_mycobacterium"]
+  # Number of genes searched at the same time on the MetaGraph server
+  parallel: 10
   # Genes to query in MetaGraph. A gene is queried if it matches any of groups, genes or regions.
   select:
     # Gene groups:
@@ -66,7 +96,11 @@ metagraph:
     #   plasmid - genes overlapping PlasmidFinder hits or geNomad plasmid regions
     #   virus - genes in geNomad viral regions
     #   cog:LETTERS - genes with any of these COG categories, e.g. "cog:VX" or "cog:L"
-    groups: ["amr", "plasmid", "virus", "cog:VX"]
+    #   defense - genes of anti-phage defense systems (DefenseFinder) and restriction-modification enzymes (REBASE)
+    #   plsdb - genes found on known plasmids (PLSDB, BLASTn)
+    #   mge - genes inside mobile genetic elements: IS elements (ISEScan), integrons (IntegronFinder)
+    #         and conjugative / mobilizable systems (CONJScan)
+    groups: ["amr", "plasmid", "virus", "cog:VX", "defense", "mge"]
     # Specific genes, used for all samples: gene name or locus tag (not case-sensitive).
     # A * at the end matches any ending, e.g. "blaOXA*" matches blaOXA-1 and blaOXA-258.
     # Example: genes: ["vanB", "ermB", "blaOXA*"]

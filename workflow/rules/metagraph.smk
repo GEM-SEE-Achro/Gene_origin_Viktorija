@@ -8,6 +8,13 @@ rule extract_genes:
         abricate_plasmid_tab = "results/{sample}/abricate/abricate_PlasmidFinder.tab",
         genomad_plasmid_tsv = "results/{sample}/genomad/{sample}_summary/{sample}_plasmid_genes.tsv",
         genomad_virus_tsv = "results/{sample}/genomad/{sample}_summary/{sample}_virus_genes.tsv",
+        defensefinder_genes = "results/{sample}/defensefinder/bakta_defense_finder_genes.tsv",
+        isescan_tsv = "results/{sample}/isescan/bakta/bakta.fna.tsv",
+        integrons = "results/{sample}/integron_finder/Results_Integron_Finder_bakta/bakta.integrons",
+        conjscan_chromosome = "results/{sample}/conjscan/Chromosome/best_solution.tsv",
+        conjscan_plasmids = "results/{sample}/conjscan/Plasmids/best_solution.tsv",
+        rebase_hits = "results/{sample}/rebase/rebase_hits.tsv",
+        plsdb_hits = "results/{sample}/plsdb/plsdb_hits.tsv",
         bakta_fna = "results/{sample}/bakta/bakta.fna"
     output:
         output_fasta = "results/{sample}/metagraph/extracted_genes.fasta",
@@ -17,7 +24,6 @@ rule extract_genes:
         groups = config["metagraph"]["select"]["groups"],
         genes = config["metagraph"]["select"]["genes"],
         regions = lambda wc: config["metagraph"]["select"]["regions"].get(wc.sample, [])
-
     conda:
         "../envs/py.yaml"
     script:
@@ -37,7 +43,8 @@ rule run_metagraph:
     params:
         discovery_threshold = config["metagraph"]["discovery_threshold"],
         min_exact_match = config["metagraph"]["min_exact_match"],
-        node_labels = config["metagraph"]["node_labels"]
+        node_labels = config["metagraph"]["node_labels"],
+        parallel = config["metagraph"]["parallel"]
     conda:
         "../envs/py.yaml"
     benchmark:
