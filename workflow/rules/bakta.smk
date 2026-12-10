@@ -42,6 +42,7 @@ rule bakta:
         dir = directory("results/{sample}/bakta"),
         gff = "results/{sample}/bakta/bakta.gff3",
         faa = "results/{sample}/bakta/bakta.faa",
+        ffn = "results/{sample}/bakta/bakta.ffn",
         fna = "results/{sample}/bakta/bakta.fna",
         tsv = "results/{sample}/bakta/bakta.tsv",
         txt = "results/{sample}/bakta/bakta.txt"

@@ -1,0 +1,10 @@
+name: db-search
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - curl
+  - diamond
+  - blast
+  - bzip2

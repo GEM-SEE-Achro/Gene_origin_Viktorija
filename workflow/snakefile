@@ -9,6 +9,8 @@ wildcard_constraints:
 
 rule all:
     input:
+        expand("results/{sample}/rebase/rebase_hits.tsv", sample=SAMPLES.keys()),
+        expand("results/{sample}/plsdb/plsdb_hits.tsv", sample=SAMPLES.keys()),
         expand("results/{sample}/report.html", sample=SAMPLES.keys())
 
 include: "rules/input_check.smk"
@@ -28,6 +30,10 @@ include: "rules/isescan.smk"
 include: "rules/integron_finder.smk"
 
 include: "rules/conjscan.smk"
+
+include: "rules/rebase_search.smk"
+
+include: "rules/plsdb_search.smk"
 
 include: "rules/metagraph.smk"
 

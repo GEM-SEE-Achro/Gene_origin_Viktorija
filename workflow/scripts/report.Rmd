@@ -301,6 +301,81 @@ conjscan_systems <- conjscan_genes %>%
         .groups = "drop"
     )
 
+#REBASE
+rebase_lines <- readLines(snakemake@input[["rebase_hits"]])
+rebase_hits <- str_split_fixed(rebase_lines, "\t", 9) %>%
+    as_tibble(.name_repair = ~ c("Locus Tag", "enzyme", "identity", "aln_length", "qlen", "slen", "evalue", "bitscore", "title")) %>%
+    mutate(
+        across(c(identity, aln_length, qlen, bitscore), as.numeric),
+        coverage = round(100 * aln_length / qlen, 1),
+        enzyme = str_remove(enzyme, "^REBASE:"),
+        enzyme_type = str_trim(str_match(title, "EnzType:([^\t]*)")[, 2]),
+        organism = str_trim(str_match(title, "OrgName:([^\t]*)")[, 2])
+    ) %>%
+    select(-title)
+
+rebase_best <- rebase_hits %>%
+    group_by(`Locus Tag`) %>%
+    slice_max(bitscore, n = 1, with_ties = FALSE) %>%
+    ungroup()
+
+rebase_version <- readLines(snakemake@input[["rebase_version"]])
+
+#PLSDB
+plsdb_file <- snakemake@input[["plsdb_hits"]]
+plsdb_hits <- if (file.size(plsdb_file) > 0) {
+    read_tsv(plsdb_file, col_names = c("Locus Tag", "NUCCORE_ACC", "identity", "aln_length", "qlen", "slen", "evalue", "bitscore"),
+        col_types = cols(.default = "c")) %>%
+        mutate(across(c(identity, aln_length, qlen, bitscore), as.numeric),
+            coverage = round(100 * aln_length / qlen, 1))
+} else {
+    tibble(`Locus Tag` = character(), NUCCORE_ACC = character(), identity = numeric(), aln_length = numeric(),
+        qlen = numeric(), slen = character(), evalue = character(), bitscore = numeric(), coverage = numeric())
+}
+
+plsdb_meta <- read_csv(snakemake@input[["plsdb_nuccore"]], col_types = cols(.default = "c")) %>%
+    select(NUCCORE_ACC, NUCCORE_Description, TAXONOMY_UID, BIOSAMPLE_UID) %>%
+    left_join(read_csv(snakemake@input[["plsdb_taxonomy"]], col_types = cols(.default = "c")) %>%
+        select(TAXONOMY_UID, TAXONOMY_genus, TAXONOMY_species), by = "TAXONOMY_UID") %>%
+    left_join(read_csv(snakemake@input[["plsdb_biosample"]], col_types = cols(.default = "c")) %>%
+        select(BIOSAMPLE_UID, LOCATION_name), by = "BIOSAMPLE_UID") %>%
+    left_join(read_csv(snakemake@input[["plsdb_typing"]], col_types = cols(.default = "c")) %>%
+        select(NUCCORE_ACC, `rep_type(s)`, predicted_mobility), by = "NUCCORE_ACC")
+
+# One row per gene and plasmid: BLAST can match a gene to the same plasmid in several pieces, keep the best one,
+# so counts of plasmids, host genera, countries and mobility are per plasmid, not per piece
+plsdb_annotated <- plsdb_hits %>%
+    group_by(`Locus Tag`, NUCCORE_ACC) %>%
+    slice_max(bitscore, n = 1, with_ties = FALSE) %>%
+    ungroup() %>%
+    left_join(plsdb_meta, by = "NUCCORE_ACC") %>%
+    # Country only (the location can also contain the city or institute after a comma)
+    mutate(country = str_trim(str_remove(LOCATION_name, ",.*")))
+
+top_values <- function(x, n = 5) {
+    counts <- sort(table(x[!is.na(x) & x != "" & x != "-"]), decreasing = TRUE)
+    if (length(counts) == 0) return("-")
+    paste0(names(head(counts, n)), " (", head(counts, n), ")", collapse = ", ")
+}
+
+plsdb_genes <- plsdb_annotated %>%
+    group_by(`Locus Tag`) %>%
+    summarise(
+        `PLSDB plasmids` = n_distinct(NUCCORE_ACC),
+        `Best identity` = max(identity),
+        `Host genera` = top_values(TAXONOMY_genus),
+        Countries = top_values(country),
+        Mobility = top_values(predicted_mobility),
+        .groups = "drop"
+    )
+
+plsdb_best <- plsdb_annotated %>%
+    group_by(`Locus Tag`) %>%
+    slice_max(bitscore, n = 1, with_ties = FALSE) %>%
+    ungroup()
+
+plsdb_version <- readLines(snakemake@input[["plsdb_version"]])
+
 #Metagraph
 run_metagraph <- isTRUE(snakemake@params[["run_metagraph"]])
 
@@ -715,6 +790,105 @@ if (nrow(conjscan_genes) > 0) {
 }
 ```
 
+## Restriction-modification enzymes (REBASE)
+
+Bakta proteins were searched with DIAMOND against all restriction-modification enzymes in REBASE (characterised and
+putative), keeping matches with at least `r snakemake@config[["rebase"]][["minid"]]`% identity over at least
+`r snakemake@config[["rebase"]][["mincov"]]`% of the protein. For each protein, the matching REBASE enzymes, their
+type and the organism they come from are shown; matches outside DefenseFinder systems can be orphan methyltransferases.
+REBASE release downloaded on `r rebase_version`.
+
+```{r rebase_results, results='asis'}
+# Summary of the REBASE matches. If no protein matched, display a message.
+if (nrow(rebase_hits) > 0) {
+    cat(sprintf("**%d proteins matched REBASE enzymes** (%d matches in total).\n\n",
+        n_distinct(rebase_hits$`Locus Tag`), nrow(rebase_hits)))
+} else {
+    cat("No proteins matched REBASE enzymes.")
+}
+```
+
+```{r rebase_table}
+# Display all REBASE matches with Bakta annotation, sorted by gene and match quality.
+if (nrow(rebase_hits) > 0) {
+    rebase_hits %>%
+        left_join(bakta_tsv %>% select(`Locus Tag`, Gene, Product), by = "Locus Tag") %>%
+        mutate(`In DefenseFinder system` = if_else(`Locus Tag` %in% defense_genes_full$`Locus Tag`, "yes", "no")) %>%
+        arrange(`Locus Tag`, desc(bitscore)) %>%
+        select(`Locus Tag`, Gene, Product, `REBASE enzyme` = enzyme, `Enzyme type` = enzyme_type,
+            Organism = organism, Identity = identity, Coverage = coverage, `E-value` = evalue,
+            `In DefenseFinder system`) %>%
+        datatable(
+            caption = "REBASE matches of Bakta proteins",
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+}
+```
+
+## Genes found on known plasmids (PLSDB) {.tabset .tabset-fade .tabset-pills}
+
+Each Bakta gene was searched with BLASTn against all plasmids in PLSDB, keeping matches with at least
+`r snakemake@config[["plsdb"]][["minid"]]`% identity over at least `r snakemake@config[["plsdb"]][["mincov"]]`% of the gene.
+Genes found on known plasmids, especially when they are located in a chromosome here, are candidates for
+plasmid-mediated transfer. Host genera, countries and mobility (MOB-suite) of the matching plasmids show where
+these genes have been seen. PLSDB downloaded on `r plsdb_version`.
+
+```{r plsdb_results, results='asis'}
+# Summary of the PLSDB matches. If no gene matched, display a message.
+if (nrow(plsdb_hits) > 0) {
+    cat(sprintf("**%d genes found on known plasmids** (%d PLSDB plasmids in total).\n\n",
+        n_distinct(plsdb_hits$`Locus Tag`), n_distinct(plsdb_hits$NUCCORE_ACC)))
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```
+
+### Genes
+
+```{r plsdb_genes_table}
+# Display one row per gene: number of PLSDB plasmids carrying it, best identity, host genera, countries and mobility.
+if (nrow(plsdb_genes) > 0) {
+    plsdb_genes %>%
+        left_join(bakta_tsv %>% select(`Locus Tag`, Gene, Product), by = "Locus Tag") %>%
+        relocate(Gene, Product, .after = `Locus Tag`) %>%
+        arrange(desc(`PLSDB plasmids`)) %>%
+        datatable(
+            caption = "Genes found on PLSDB plasmids",
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```
+
+### All hits
+
+```{r plsdb_hits_table}
+# Display every gene-plasmid match with the plasmid's host, location and typing.
+if (nrow(plsdb_annotated) > 0) {
+    plsdb_annotated %>%
+        arrange(`Locus Tag`, desc(bitscore)) %>%
+        select(`Locus Tag`, Plasmid = NUCCORE_ACC, Description = NUCCORE_Description, Identity = identity,
+            Coverage = coverage, `Host species` = TAXONOMY_species, Location = LOCATION_name,
+            `Replicon type` = `rep_type(s)`, Mobility = predicted_mobility) %>%
+        datatable(
+            caption = "All PLSDB matches",
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```
+
 ## Gene Map
 
 Annotated genes from Bakta were visualised as gene arrow maps using the gggenes R package. 
@@ -722,7 +896,8 @@ The given sequence was divided into 30 kb windows to improve readability, with e
 Arrow direction indicates the coding strand. Coloring highlights genes by their origin-related signal: AMR and resistance genes
 (based on ABRicate hits), genes of anti-phage defense systems (DefenseFinder), IS elements (ISEScan), other defense-related genes (COG category V),
 mobilome genes such as prophages and transposons (COG category X), plasmid regions (ABRicate replicons and geNomad),
-and prophage or viral regions (geNomad).
+and prophage or viral regions (geNomad). Hovering over a gene also shows its best REBASE match and its best match on
+known PLSDB plasmids.
 
 ```{r gene_map_setup}
 # Identify genes associated with COG category V (defense mechanisms) and COG category X (mobilome) from both Bakta annotations and EggNOG-mapper results.
@@ -780,6 +955,18 @@ gene_data <- bakta_tsv %>%
         conjscan_genes %>% select(hit_id, conj_system = system_type, conj_element = likely_element),
         by = c("Locus Tag" = "hit_id")
     ) %>%
+    # Best REBASE and PLSDB match of each gene, and the number of PLSDB plasmids carrying it (NA if none)
+    left_join(
+        rebase_best %>% select(`Locus Tag`, rebase_enzyme = enzyme, rebase_type = enzyme_type,
+            rebase_organism = organism, rebase_identity = identity),
+        by = "Locus Tag"
+    ) %>%
+    left_join(
+        plsdb_best %>% select(`Locus Tag`, plsdb_acc = NUCCORE_ACC, plsdb_species = TAXONOMY_species,
+            plsdb_identity = identity),
+        by = "Locus Tag"
+    ) %>%
+    left_join(plsdb_genes %>% select(`Locus Tag`, plsdb_n = `PLSDB plasmids`), by = "Locus Tag") %>%
     mutate(
         forward = Strand == "+",
         is_defense_system = !is.na(System),
@@ -915,8 +1102,9 @@ MetaGraph was used to query selected genes against a large-scale sequence search
 the closest matching organisms. Genes can be selected by gene groups (amr: genes overlapping 
 ABRicate AMR hits; plasmid: PlasmidFinder hits and geNomad plasmid regions; virus: geNomad 
 viral regions; cog:LETTERS: genes with the given COG categories in Bakta or EggNOG; defense: genes of
-DefenseFinder defense systems; mge: genes inside IS elements, integrons and conjugative systems, shown as is,
-integron or conjugative in selected_by), by gene name or
+DefenseFinder defense systems and REBASE restriction-modification enzymes, shown as defense or rebase in selected_by;
+mge: genes inside IS elements, integrons and conjugative systems, shown as is, integron or conjugative in selected_by;
+plsdb: genes found on known PLSDB plasmids), by gene name or
 locus tag, and by genomic regions. The selected_by column in the tables below shows why each 
 gene was queried. For each gene, the top hit was selected based on the highest normalized 
 alignment score. Results include the matched organism, database source, geographic location 
