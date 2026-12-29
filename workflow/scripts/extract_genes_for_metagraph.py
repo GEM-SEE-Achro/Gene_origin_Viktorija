@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-import sys
 import pandas as pd
 from Bio import SeqIO
-from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 from collections import defaultdict
 
@@ -53,7 +51,7 @@ for i, line in enumerate(lines):
         break
 
 bakta_df = pd.read_csv(bakta_tsv, sep='\t', skiprows=data_start_index, header=0)
-# Drop features without a locus tag (e.g. oriC/oriV/oriT regions), they are not genes
+# Features without a locus tag (oriC/oriV/oriT) are not genes
 bakta_df = bakta_df.dropna(subset=['Locus Tag'])
 
 # Finding bakta locus tags ovrlapping a region
@@ -109,8 +107,7 @@ if "plasmid" in gene_groups:
 if "virus" in gene_groups:
     add(genomad_locus_tags(genomad_virus_tsv), "virus")
 
-# Read a tool's result table; returns an empty table if the file is empty or has only "#" lines
-# (ISEScan writes an empty file, IntegronFinder and CONJScan only "#" lines when nothing is found)
+# Read a tool's result table; empty table when the tool found nothing
 def read_table(path, **kwargs):
     try:
         return pd.read_csv(path, sep='\t', **kwargs)
@@ -123,22 +120,22 @@ if "defense" in gene_groups:
     if not defense_df.empty:
         add(set(defense_df['hit_id']), "defense")
 
-# Locus tags (first column) of a DIAMOND/BLAST result file; empty set if the file is empty.
-# Read line by line, because the REBASE file has a variable number of columns (tabs in its headers).
+# Locus tags (first column) of a DIAMOND/BLAST result file, read line by line
+# because the REBASE file has a variable number of columns (tabs in its headers)
 def hit_locus_tags(path):
     with open(path) as f:
         return {line.split('\t', 1)[0] for line in f if line.strip()}
 
-# Restriction-modification enzymes matched in REBASE count as defense genes, with their own reason
+# Restriction-modification enzymes from REBASE, part of the defense group
 if "defense" in gene_groups:
     add(hit_locus_tags(rebase_hits), "rebase")
 
-# Genes found on known PLSDB plasmids (identity/coverage thresholds are applied in the BLAST search)
+# Genes found on known PLSDB plasmids
 if "plsdb" in gene_groups:
     add(hit_locus_tags(plsdb_hits), "plsdb")
 
-# Mobile genetic elements: genes inside IS elements (ISEScan), integrons (IntegronFinder)
-# and conjugative / mobilizable systems (CONJScan). One group in the config, separate reasons in selected_by.
+# Mobile genetic elements: IS elements (ISEScan), integrons (IntegronFinder)
+# and conjugative systems (CONJScan) - one group, separate reasons
 if "mge" in gene_groups:
     is_df = read_table(isescan_tsv)
     for _, row in is_df.iterrows():
@@ -192,8 +189,7 @@ for region in gene_regions:
 # Selected genes: every gene with at least one reason
 selected_genes = bakta_df[bakta_df['Locus Tag'].isin(list(reasons))]
 
-# Contigs from Bakta's .fna, keyed by the same IDs as '#Sequence Id' in bakta.tsv (contig_1, contig_2, ...),
-# so genomes with several contigs work too
+# Contigs from Bakta's .fna, keyed by the same IDs as '#Sequence Id' in bakta.tsv
 contigs = SeqIO.to_dict(SeqIO.parse(bakta_fna, 'fasta'))
 output_records = []
 
@@ -209,15 +205,9 @@ for _, gene in selected_genes.iterrows():
 
     if strand == '-':
         gene_seq = gene_seq.reverse_complement()
-    
-    if gene_name:
-        header = f"{locus_tag} {gene_name}"
-    else:
-        header = locus_tag
-    
+
     description = "" if pd.isna(gene_name) else gene_name
-    record = SeqRecord(gene_seq, id=locus_tag, description=description)
-    output_records.append(record)
+    output_records.append(SeqRecord(gene_seq, id=locus_tag, description=description))
 
 SeqIO.write(output_records, fasta_output, 'fasta')
 

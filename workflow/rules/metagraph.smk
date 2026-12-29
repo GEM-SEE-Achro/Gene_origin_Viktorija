@@ -36,10 +36,6 @@ rule run_metagraph:
         res = "results/{sample}/metagraph/metagraph_matches.json"
     threads:
         config["metagraph"]["threads"]
-    # Queries the public MetaGraph server; run.sh sets --resources metagraph_api=1
-    # so samples query it one at a time instead of all at once.
-    resources:
-        metagraph_api = 1
     params:
         discovery_threshold = config["metagraph"]["discovery_threshold"],
         min_exact_match = config["metagraph"]["min_exact_match"],
