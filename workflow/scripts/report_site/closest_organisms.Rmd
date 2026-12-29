@@ -1,0 +1,303 @@
+---
+title: "Closest organisms"
+---
+
+```{r setup, include=FALSE}
+source("_common.R")
+```
+
+```{r metagraph_not_run, results='asis'}
+# If MetaGraph was disabled in the config, show only this note and stop the report here,
+# so the description, tabs and empty tables below are left out.
+if (!run_metagraph) {
+    cat("MetaGraph search was not run (disabled in config: `metagraph: run: false`).\n")
+    knitr::knit_exit()
+}
+```
+
+Selected genes were searched with **MetaGraph**, a service that searches the sequences of hundreds of
+thousands of publicly deposited sequencing samples at once. For every gene it returns the samples whose
+sequence matches it best, together with the organism each sample came from, where it was collected and what
+kind of material it was. A gene found mainly in **other** genera is a candidate for horizontal acquisition.
+
+Three databases are searched: **RefSeq** genomes and the read collections **sra-microbe** and
+**sra-logan-chunks**. The **Database** column in the tables shows where each match comes from.
+
+Which genes are searched is set in the config file. Selected here:
+
+```{r metagraph_selection, results='asis'}
+
+show_list <- function(x) if (length(x) == 0) "none" else paste0("`", x, "`", collapse = ", ")
+
+# Readable column names for the tables on this page
+mg_labels <- c(
+    "Locus tag" = "query", "Gene" = "gene", "Product" = "product",
+    "Why searched" = "selected_by", "Public sample" = "sequence_id",
+    "Organism" = "organism", "Match score" = "normalized_score",
+    "Database" = "database", "Country" = "country", "Continent" = "continent",
+    "Sample source" = "isolation_source", "Host" = "host",
+    "Collected" = "collection_year", "Link" = "sequence_url", "BioSample" = "biosample"
+)
+
+# How many public samples MetaGraph returned per gene, for the sentence under "Overview"
+mg_n <- as.integer(table(metagraph_all$query))
+
+cat(sprintf("**%d genes were searched** in this sample.\n\n", nrow(selected_genes)))
+cat("Searched gene groups: ", show_list(groups), "\n\n", sep = "")
+if (length(genes) > 0)   cat("Individually requested genes: ", show_list(genes), "\n\n", sep = "")
+if (length(regions) > 0) cat("Requested genome regions: ", show_list(regions), "\n\n", sep = "")
+
+if (length(not_found) > 0) {
+    cat("Requested but not present in this sample: ", show_list(not_found), "\n\n", sep = "")
+}
+```
+
+
+```{r metagraph_status, results='asis'}
+# Explain why the MetaGraph tables below are empty, if they are.
+if (n_metagraph_queried == 0) {
+    cat("**No genes were queried in MetaGraph**: no genes matched the gene selection for this sample, or all MetaGraph queries failed.\n")
+} else if (!has_metagraph_hits) {
+    cat(sprintf("**None of the %d queried genes had MetaGraph hits.**\n", n_metagraph_queried))
+}
+```
+
+## Overview {.tabset .tabset-fade .tabset-pills}
+
+The genus of this sample itself appears to be *`r sample_genus`*, because most genes match that genus best.
+
+MetaGraph returns only the best matching samples for each gene, not everything in the databases, so all
+percentages below refer to those best matches.
+`r if (length(mg_n) > 0) sprintf("Here it returned %d to %d samples per gene (median %d).", min(mg_n), max(mg_n), as.integer(round(median(mg_n))))`
+
+### Genera per gene group
+
+How often the genes of each group are found in each genus. A gene group found mainly in genera other than
+*`r sample_genus`* suggests these genes were acquired by horizontal gene transfer.
+
+`r if (!has_metagraph_hits) "No MetaGraph hits to show."`
+
+```{r mg_genus_heatmap, eval = has_metagraph_hits}
+genus_by_group <- metagraph_all %>%
+    filter(specific) %>%
+    distinct(query, genus, selected_by) %>%
+    separate_rows(selected_by, sep = ";\\s*")
+group_sizes <- selected_genes %>%
+    separate_rows(selected_by, sep = ";\\s*") %>%
+    count(selected_by, name = "n_group")
+top_genera <- genus_by_group %>% distinct(query, genus) %>% count(genus, sort = TRUE) %>%
+    slice_head(n = 15) %>% pull(genus)
+
+heat <- genus_by_group %>%
+    filter(genus %in% top_genera) %>%
+    count(selected_by, genus) %>%
+    left_join(group_sizes, by = "selected_by") %>%
+    mutate(pct = 100 * n / n_group)
+
+p <- ggplot(heat, aes(x = genus, y = selected_by, fill = pct)) +
+    geom_tile_interactive(aes(tooltip = sprintf("%s genes found in %s: %d of %d (%.0f%%)",
+        selected_by, genus, n, n_group, pct)), colour = "white") +
+    scale_fill_viridis_c(name = "% of genes", limits = c(0, 100)) +
+    scale_x_discrete(limits = top_genera) +
+    theme_minimal() +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1, face = "italic"),
+          panel.grid = element_blank()) +
+    labs(x = NULL, y = "Gene group")
+girafe(ggobj = p, width_svg = 11, height_svg = 1.5 + 0.4 * n_distinct(heat$selected_by))
+```
+
+### Genes found in other genera
+
+Genes whose best matches come mostly from genera other than *`r sample_genus`*: candidates for horizontal gene transfer.
+
+`r if (!has_metagraph_hits) "No MetaGraph hits to show."`
+
+```{r mg_other_genera, eval = has_metagraph_hits}
+p <- metagraph_gene_range %>%
+    filter(`Other genera (%)` > 0) %>%
+    slice_head(n = 30) %>%
+    mutate(label = coalesce(gene, query), label = factor(label, levels = rev(unique(label)))) %>%
+    ggplot(aes(x = `Other genera (%)`, y = label)) +
+    geom_col_interactive(aes(tooltip = sprintf("%s (%s)<br>%s<br>Group: %s<br>%d matches, %s%% from other genera<br>Other genera: %s",
+        coalesce(gene, "-"), query, product, selected_by, Matches, `Other genera (%)`, `Top other genera`),
+        data_id = query), fill = "#219EBC") +
+    scale_x_continuous(limits = c(0, 100)) +
+    theme_minimal() +
+    labs(x = "% of matches from other genera", y = NULL)
+girafe(ggobj = p, width_svg = 10, height_svg = 2 + 0.25 * min(30, sum(metagraph_gene_range$`Other genera (%)` > 0)))
+
+metagraph_gene_range %>%
+    datatable(filter = "top", rownames = FALSE, options = list(pageLength = 10, scrollX = TRUE),
+        class = "cell-border stripe hover")
+```
+
+### Top organisms
+
+`r if (!has_metagraph_hits) "No MetaGraph hits to show."`
+
+```{r metagraph_organisms, eval = has_metagraph_hits}
+# Summarize the top matched organisms based on MetaGraph results, filtering out non-specific matches (e.g., metagenomes, generic "bacterium" entries)
+# The summary includes the number of distinct genes matched, total hits, and mean score for each organism.
+top_n_organism <- 20
+
+# Shorter axis labels: a few organism names are so long (subspecies, serovar, strain) that they
+# would push the whole plot to the right. The full name is kept for the tooltip.
+short_name <- function(x) {
+    x %>%
+        str_remove_all("\\bsubsp\\.\\s+\\S+\\s+") %>%
+        str_remove_all("\\bserovar\\s+") %>%
+        str_remove_all("\\bstr\\.\\s+") %>%
+        str_trunc(45)
+}
+
+organism_stats <- metagraph_all %>%
+    filter(specific) %>%
+    group_by(organism) %>%
+    summarise(
+        n_genes = n_distinct(query),
+        n_hits = n(),
+        mean_score = mean(normalized_score),
+        .groups = "drop"
+    ) %>%
+    arrange(desc(n_genes)) %>%
+    mutate(organism = if_else(row_number() > top_n_organism, "Other", organism)) %>%
+    group_by(organism) %>%
+    summarise(
+        n_genes = sum(n_genes),
+        n_hits = sum(n_hits),
+        mean_score = mean(mean_score),
+        .groups = "drop"
+    ) %>%
+    filter(organism != "Other") %>%
+    arrange(n_genes) %>%
+    mutate(
+        organism = factor(organism, levels = organism),
+        # make.unique() guards against two long names being shortened to the same label
+        organism_label = make.unique(short_name(as.character(organism))),
+        organism_label = factor(organism_label, levels = organism_label)
+    )
+
+top_organisms <- organism_stats %>% pull(organism)
+
+gene_details <- metagraph_all %>%
+    filter(specific, organism %in% top_organisms) %>%
+    group_by(organism, query) %>%
+    slice_max(order_by = normalized_score, n = 1, with_ties = FALSE) %>%
+    ungroup() %>%
+    select(organism, query, normalized_score)
+
+shared_genes <- SharedData$new(gene_details, key = ~organism, group = "organism_link")
+shared_data <- SharedData$new(organism_stats, key = ~organism, group = "organism_link")
+```
+
+```{r metagraph_organisms_plot, eval = has_metagraph_hits, out.width = "100%"}
+# Create an interactive bar plot of the top matched organisms, showing the number of distinct genes matched and coloring by mean score.
+# The plot allows users to select organisms and see the corresponding genes in the linked data table below.
+plot_ly(shared_data, x = ~n_genes, y = ~organism_label, type = "bar", orientation = "h",
+    marker = list(
+        color = ~mean_score,
+        colorscale = "Plasma",
+        colorbar = list(title = list(text = "Mean<br>score"), len = 0.9, thickness = 15,
+            tickformat = ".2f", nticks = 5)
+    ),
+    text = ~paste0("<b>", organism, "</b><br>", n_genes, " genes, ", n_hits,
+        " matches<br>mean score ", round(mean_score, 2)),
+    textposition = "none", hoverinfo = "text") %>%
+    layout(
+        title = "Organisms matching most of the searched genes",
+        xaxis = list(title = "Number of genes matched"),
+        yaxis = list(title = "", categoryorder = "trace"),
+        # fixed left margin, so the plot width does not depend on the longest name
+        margin = list(l = 230, r = 80),
+        dragmode = "select",
+        height = 500
+    )
+```
+
+```{r metagraph_organisms_table, eval = has_metagraph_hits}
+# Display a data table of the genes matched to the top organisms, showing the organism name, gene query, and normalized score.
+# The table is linked to the bar plot above, allowing users to see which genes are associated with each organism when selected.
+datatable(shared_genes,
+    colnames = c("Organism", "Gene", "Score"),
+    options = list(pageLength = 15, scrollY = "400px"),
+    rownames = FALSE
+)
+```
+
+## All results {.tabset .tabset-fade .tabset-pills}
+
+### Best match per gene
+
+`r if (!has_metagraph_hits) "No MetaGraph hits to show."`
+
+```{r metagraph_top_hits, eval = has_metagraph_hits}
+# Display the top MetaGraph hits for each gene, filtering out genes with no hits (NA organisms). 
+metagraph_top %>%
+    filter(!is.na(organism)) %>%
+    select(-genus, -specific, -latitude, -longitude) %>%
+    rename(any_of(mg_labels)) %>%
+    datatable(
+        caption = "The best matching public sample for each gene",
+        filter   = "top",
+        extensions = "Buttons",
+        options  = list(
+            pageLength = 20,
+            dom = "Blfrtip",
+            buttons = c("copy", "csv","pdf"),
+            scrollX = TRUE
+        ),
+        class    = "display"
+    )
+```
+
+### All matches
+
+`r if (!has_metagraph_hits) "No MetaGraph hits to show."`
+
+```{r metagraph_all_hits, eval = has_metagraph_hits}
+# Display all MetaGraph hits for each gene, filtering out genes with no hits (NA organisms) and sorting by query and normalized score.
+metagraph_all %>%
+    filter(!is.na(organism)) %>%
+    arrange(query, desc(normalized_score)) %>%
+    select(-genus, -specific, -latitude, -longitude) %>%
+    rename(any_of(mg_labels)) %>%
+    datatable(
+        caption = "All matching public samples",
+        filter   = "top",
+        extensions = "Buttons",
+        options  = list(
+            pageLength = 20,
+            dom = "Blfrtip",
+            buttons = c("copy", "csv","pdf"),
+            scrollX = TRUE
+        ),
+        class    = "display"
+    )
+```
+
+### Genes with no match
+
+Genes that were not found in any public sample. They may be rare, specific to this lineage, or too different
+from everything sequenced so far.
+
+`r if (n_metagraph_queried == 0) "No genes were queried in MetaGraph."`
+
+```{r metagraph_no_hits, eval = n_metagraph_queried > 0}
+# Display genes that had no hits in MetaGraph (NA organisms), indicating they may be novel or highly divergent.
+metagraph_top %>%
+    filter(is.na(organism)) %>%
+    select(query, gene, product, selected_by) %>%
+    rename(any_of(mg_labels)) %>%
+    datatable(
+        caption = "Genes not found in any public sample",
+        filter   = "top",
+        extensions = "Buttons",
+        options  = list(
+            pageLength = 20,
+            dom = "Blfrtip",
+            buttons = c("copy", "csv","pdf"),
+            scrollX = TRUE
+        ),
+        class    = "display"
+    )
+```

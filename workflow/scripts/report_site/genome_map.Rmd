@@ -1,0 +1,176 @@
+---
+title: "Genome map"
+---
+
+```{r setup, include=FALSE}
+source("_common.R")
+```
+
+The genome is shown in 30 kb windows, each contig separately (chromosome first, then
+plasmids). Arrows are genes, pointing in the direction of the coding strand. Arrow 
+colour shows what the gene is: a resistance gene (ABRicate), part of an anti-phage
+defense system (DefenseFinder), a restriction-modification enzyme (REBASE), another
+defense gene (COG V), a mobility gene (transposase, integrase, recombinase, COG X),
+or a gene lying inside a mobile element: an IS element (ISEScan), an integron
+(IntegronFinder), a conjugative or mobilizable element (CONJScan) or a prophage
+(geNomad). A gene in several of these categories is drawn with alternating stripes
+in the colour of each of them. Hover over a gene for details.
+
+```{r gene_map_setup}
+window_size <- 30000
+windows_per_plot <- 40
+
+# Contigs in plotting order: chromosome(s) first, then plasmids; longest first
+contig_order <- bakta_tsv %>%
+    group_by(Contig = `Sequence Id`) %>%
+    summarise(length = max(Stop), .groups = "drop") %>%
+    mutate(Location = if_else(Contig %in% plasmid_contigs, "plasmid", "chromosome")) %>%
+    arrange(Location == "plasmid", desc(length))
+
+# All annotated features (not only CDS), with their functions and tooltip
+map_genes <- bakta_tsv %>%
+    select(`Locus Tag`, Contig = `Sequence Id`, Type, Start, Stop, Strand, Gene, Product) %>%
+    left_join(gene_summary %>% select(`Locus Tag`, COG, AMR, Defense, REBASE, `Mobility gene`,
+        `Defense (COG V)`, `IS element`, Integron, Conjugative, Prophage), by = "Locus Tag") %>%
+    left_join(eggnog_combined %>% select(`Locus Tag` = query, Description), by = "Locus Tag") %>%
+    left_join(rebase_best %>% select(`Locus Tag`, rebase_enzyme = enzyme,
+        rebase_organism = organism, rebase_identity = identity), by = "Locus Tag") %>%
+    left_join(plsdb_best %>% select(`Locus Tag`, plsdb_species = TAXONOMY_species,
+        plsdb_identity = identity), by = "Locus Tag") %>%
+    left_join(plsdb_genes %>% select(`Locus Tag`, plsdb_n = `PLSDB plasmids`), by = "Locus Tag") %>%
+    mutate(
+        forward  = Strand == "+",
+        Location = if_else(Contig %in% plasmid_contigs, "plasmid", "chromosome"),
+        # Window number counted separately on each contig
+        win = floor((Start + Stop) / 2 / window_size),
+        # Functions of the gene; a gene with several functions is drawn with stripes
+        categories = pmap(list(AMR, Defense, REBASE, `Mobility gene`, `Defense (COG V)`,
+                               `IS element`, Integron, Conjugative, Prophage),
+            function(a, d, r, m, v, is, int, conj, pro) {
+                f <- c(if (!is.na(a))    "Resistance",
+                       if (!is.na(d))    "Defense system",
+                       if (!is.na(r))    "Restriction-modification",
+                       if (!is.na(is))   "IS element",
+                       if (!is.na(int))  "Integron",
+                       if (!is.na(conj)) "Conjugative element",
+                       if (!is.na(pro))  "Prophage",
+                       if (isTRUE(m))    "Mobility gene",
+                       if (isTRUE(v) && is.na(d)) "Defense (COG V)")
+                if (length(f) == 0) "Other" else f
+            }),
+        tooltip = paste0(
+            "<b>", coalesce(Gene, "-"), "</b> (", `Locus Tag`, ")",
+            "<br>Type: ", Type,
+            "<br>Product: ", Product,
+            "<br>Function: ", map_chr(categories, paste, collapse = ", "),
+            "<br>COG category: ", coalesce(COG, "-"),
+            "<br>EggNOG description: ", coalesce(Description, "-"),
+            if_else(is.na(`IS element`), "", paste0("<br>IS element: ", `IS element`)),
+            if_else(is.na(Integron),     "", paste0("<br>Integron: ", Integron)),
+            if_else(is.na(Conjugative),  "", paste0("<br>Conjugative system: ", Conjugative)),
+            if_else(is.na(Prophage),     "", paste0("<br>Prophage: ", Prophage)),
+            if_else(is.na(rebase_enzyme), "", sprintf("<br>REBASE: %s (%s, %s%% identity)",
+                rebase_enzyme, rebase_organism, rebase_identity)),
+            if_else(is.na(plsdb_n), "", sprintf("<br>PLSDB: on %s known plasmids, best match %s (%s%% identity)",
+                plsdb_n, plsdb_species, plsdb_identity))
+        )
+    )
+
+# One panel per contig window, in contig order; panels are split into plots of windows_per_plot
+panels <- map_genes %>%
+    distinct(Contig, Location, win) %>%
+    arrange(match(Contig, contig_order$Contig), win) %>%
+    mutate(
+        panel = sprintf("%s (%s), %.2f-%.2f Mb", Contig, Location,
+            win * window_size / 1e6, (win + 1) * window_size / 1e6),
+        panel = factor(panel, levels = unique(panel)),
+        batch = (row_number() - 1) %/% windows_per_plot + 1
+    )
+map_genes <- map_genes %>%
+    left_join(panels %>% select(Contig, win, panel, batch), by = c("Contig", "win"))
+
+# Stripes: the categories of a gene are repeated stripe_reps times along its length,
+# so a gene in two categories is drawn as alternating bands instead of two halves.
+stripe_reps <- 2
+
+gene_stripes <- map_genes %>%
+    select(`Locus Tag`, panel, batch, Start, Stop, forward, categories) %>%
+    mutate(stripes = map(categories, ~ if (length(.x) == 1) .x else rep(.x, stripe_reps))) %>%
+    select(-categories) %>%
+    unnest_longer(stripes, values_to = "category", indices_to = "i") %>%
+    group_by(`Locus Tag`) %>%
+    mutate(n_stripes = n()) %>%
+    ungroup() %>%
+    mutate(
+        xsubmin = Start + (i - 1) * (Stop - Start) / n_stripes,
+        xsubmax = Start + i * (Stop - Start) / n_stripes
+    )
+
+map_colors <- c(
+    "Resistance"               = "#FB8500",
+    "Defense system"           = "#0B3C5D",
+    "Restriction-modification" = "#7B2CBF",
+    "Defense (COG V)"          = "#1C7F97",
+    "Mobility gene"            = "#588157",
+    "Other"                    = "#E0E0E0",
+    "IS element"               = "#8B5E34",
+    "Integron"                 = "#E9C46A",
+    "Conjugative element"      = "#2A9D8F",
+    "Prophage"                 = "#E63946"
+)
+```
+
+```{r gene_map, results='asis'}
+for (b in sort(unique(panels$batch))) {
+    g <- map_genes    %>% filter(batch == b)
+    s <- gene_stripes %>% filter(batch == b)
+    w <- 12
+    h <- max(n_distinct(g$panel) * 1.2, 4)
+
+    p <- ggplot() +
+        # coloured stripes (one per function), drawn inside the gene arrow shape
+        geom_subgene_arrow(data = s,
+            aes(xmin = Start, xmax = Stop, xsubmin = xsubmin, xsubmax = xsubmax,
+                y = 1, forward = forward, fill = category),
+            arrowhead_height = unit(4, "mm"), arrow_body_height = unit(3, "mm"), colour = NA) +
+        # gene outline on top of the stripes
+        geom_gene_arrow(data = g, aes(xmin = Start, xmax = Stop, y = 1, forward = forward),
+            fill = NA, arrowhead_height = unit(4, "mm"), arrow_body_height = unit(3, "mm")) +
+        # invisible boxes over the genes for the tooltips; they must stay inside the y limits
+        # below, otherwise ggplot drops them and hovering stops working
+        geom_rect_interactive(data = g,
+            aes(xmin = Start, xmax = Stop, ymin = 0.92, ymax = 1.08,
+                tooltip = tooltip, data_id = `Locus Tag`),
+            fill = "transparent", colour = "transparent") +
+        facet_wrap(~ panel, scales = "free_x", ncol = 1) +
+        scale_fill_manual(values = map_colors, limits = names(map_colors), name = NULL) +
+        scale_y_continuous(limits = c(0.9, 1.1), breaks = 1) +
+        theme_genes() +
+        theme(
+            axis.text.y = element_blank(),
+            axis.ticks.y = element_blank(),
+            strip.text = element_text(size = 12, margin = margin(1, 0, 1, 0)),
+            legend.text = element_text(size = 12),
+            legend.position = "right",
+            panel.spacing = unit(0.1, "lines")
+        ) +
+        labs(x = "Position (bp)", y = NULL)
+
+    widget <- girafe(
+        ggobj = p,
+        width_svg = w, height_svg = h,
+        options = list(
+            opts_tooltip(css = "background:white;padding:8px;border-radius:4px;border:1px solid #ccc;font-size:12px;"),
+            opts_hover(css = "fill:orange;stroke:orange;opacity:0.5;"),
+            opts_sizing(rescale = TRUE, width = 1)
+        )
+    )
+
+    cat(knitr::knit_child(text = c(
+        sprintf("```{r gene-map-%d, echo=FALSE, fig.height=%g, fig.width=%g}", b, h, w),
+        "widget",
+        "```"
+    ), envir = environment(), quiet = TRUE))
+    cat("\n\n")
+}
+```

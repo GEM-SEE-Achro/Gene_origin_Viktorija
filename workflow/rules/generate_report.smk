@@ -1,4 +1,4 @@
-rule generate_report:
+rule report_data:
     input:
         bakta_tsv = "results/{sample}/bakta/bakta.tsv",
         bakta_txt = "results/{sample}/bakta/bakta.txt",
@@ -29,7 +29,7 @@ rule generate_report:
         selected_genes = "results/{sample}/metagraph/selected_genes.tsv" if config["metagraph"]["run"] else [],
         not_found = "results/{sample}/metagraph/not_found.txt" if config["metagraph"]["run"] else []
     output:
-        "results/{sample}/report.html"
+        data = "results/{sample}/report_data.RData"
     params:
         sample = "{sample}",
         run_metagraph = config["metagraph"]["run"],
@@ -41,4 +41,19 @@ rule generate_report:
     conda:
         "../envs/r_report.yaml"
     script:
-        "../scripts/report.Rmd"
+        "../scripts/report_data.R"
+
+rule report_site:
+    input:
+        data = "results/{sample}/report_data.RData",
+        pages = glob.glob("scripts/report_site/*")
+    output:
+        directory("results/{sample}/report")
+    params:
+        sample = "{sample}",
+        site_src = "scripts/report_site",
+        work_dir = "results/{sample}/report_src"
+    conda:
+        "../envs/r_report.yaml"
+    script:
+        "../scripts/render_site.R"

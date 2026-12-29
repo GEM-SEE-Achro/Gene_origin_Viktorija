@@ -1,0 +1,24 @@
+name: "gene-origin-report"
+output_dir: "../report"
+exclude: ["report_data.RData"]
+navbar:
+  title: "Gene Origin Report"
+  left:
+    - text: "Home"
+      href: index.html
+    - text: "Genes"
+      href: genes.html
+    - text: "Mobile elements"
+      href: mobile_elements.html
+    - text: "Closest organisms"
+      href: closest_organisms.html
+    - text: "Genome map"
+      href: genome_map.html
+output:
+  html_document:
+    theme: flatly
+    css: custom.css
+    toc: true
+    toc_float: true
+    self_contained: false
+    lib_dir: site_libs

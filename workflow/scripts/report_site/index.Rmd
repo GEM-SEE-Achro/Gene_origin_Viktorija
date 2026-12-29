@@ -1,0 +1,87 @@
+---
+title: "Home"
+---
+
+```{r setup, include=FALSE}
+source("_common.R")
+```
+
+## How to read this report
+
+This report has several pages, each with a different focus:
+
+- **Genes** - all genes found in the genome, which of them cause antibiotic resistance, and which protect the bacterium against viruses.
+- **Mobile elements** - the parts of the genome that can move: plasmids, insertion sequences, integrons, conjugative elements and prophages.
+- **Closest organisms** - in which bacteria, and in which publicly available samples, the same genes have been found.
+- **Genome map** - a drawing of the genome showing where all of the identified genes and mobile elements are located.
+
+Most tables can be sorted and filtered, and downloaded with the buttons above them.
+
+Below you will find a short summary of the sample, its key numbers, and the genes most worth looking at.
+
+## Summary
+
+```{r summary_text, results='asis'}
+n_fmt  <- function(x) format(as.numeric(x), big.mark = ",", trim = TRUE)
+plural <- function(n, one, many) paste(n_fmt(n), if (n == 1) one else many)
+n_contigs   <- n_distinct(bakta_tsv$`Sequence Id`)
+n_plasmids  <- length(plasmid_contigs)
+genome_bp   <- parse_number(genome_length)
+
+cat(sprintf(
+    "Sample **%s**: a genome of %s bp (%.1f Mb) with %s%% GC content, assembled into %s, of which %s %s classified as plasmids. It contains %s protein-coding genes.\n\n",
+    sample_name, n_fmt(genome_bp), genome_bp / 1e6, parse_number(gc_content),
+    plural(n_contigs, "contig", "contigs"), n_plasmids, if (n_plasmids == 1) "is" else "are",
+    n_fmt(n_cds)))
+
+cat(sprintf(
+    "%s a resistance, defense or restriction-modification function.",
+    plural(nrow(genes_of_interest), "gene has", "genes have")))
+```
+
+## Key numbers
+
+```{r key_numbers}
+tibble(
+    Category = c("Antibiotic resistance genes (ABRicate)", "Defense systems against viruses (DefenseFinder)",
+        "Restriction-modification enzymes (REBASE)", "Insertion sequences (ISEScan)",
+        "Integrons (IntegronFinder)", "Conjugative or mobilizable systems (CONJScan)",
+        "Prophages (geNomad)", "Genes found on known plasmids (PLSDB)",
+        "Genes searched in public sequencing data (MetaGraph)"),
+    Count = c(sum(!is.na(gene_summary$AMR)), n_distinct(defense_genes_full$System),
+        sum(!is.na(gene_summary$REBASE)), nrow(isescan), nrow(integrons), nrow(conjscan_systems),
+        sum(genomad_regions$origin == "Virus"), nrow(plsdb_genes),
+        if (run_metagraph) n_metagraph_queried else NA),
+    `Details on page` = c("Genes", "Genes", "Genes", "Mobile elements", "Mobile elements",
+        "Mobile elements", "Mobile elements", "Mobile elements", "Closest organisms")
+) %>%
+    mutate(Count = if_else(is.na(Count), "not run", as.character(Count))) %>%
+    kable(align = "lrl") %>%
+    kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+```
+
+## Genes of interest
+
+Genes that cause antibiotic resistance, that are part of a defense system against bacterial viruses, or
+that are restriction-modification enzymes.
+
+- **Function** — what the gene does.
+- **Mobile element** — whether the gene lies inside a plasmid, insertion sequence, integron, conjugative
+  element or prophage in this genome. Empty means it does not.
+- **Location** — whether the gene is on the chromosome or on a plasmid.
+- **PLSDB plasmids** — on how many known plasmids from other bacteria the same gene has been found.
+- **Closest organism** — the organism whose public sequences match this gene best.
+
+```{r genes_of_interest}
+genes_of_interest %>%
+    select(Gene, Product, Function, `Mobile element`, Location, Start, Stop,
+        `PLSDB plasmids`, `Closest organism`, `Locus tag` = `Locus Tag`) %>%
+    datatable(
+        extensions = "Buttons",
+        filter = "top",
+        rownames = FALSE,
+        options = list(pageLength = 15, scrollX = TRUE, dom = "Bfrtip",
+            buttons = c("copy", "csv", "excel")),
+        class = "cell-border stripe hover"
+    )
+```

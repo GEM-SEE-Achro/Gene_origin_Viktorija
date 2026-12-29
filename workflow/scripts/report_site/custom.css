@@ -1,0 +1,23 @@
+/* Spacing of the report pages. The Bootstrap defaults put headings very close to the
+   text and tables above them, which makes the pages hard to scan.
+
+   Sizes are in px on purpose: Bootstrap 3 sets html { font-size: 10px }, so a rem
+   here is only 10px and every value would be about half of what it looks like. */
+
+h1 { margin-bottom: 24px; }
+h2 { margin-top: 64px; margin-bottom: 16px; }
+h3 { margin-top: 44px; margin-bottom: 14px; }
+h4 { margin-top: 32px; }
+
+/* Tables and interactive plots should not touch the next heading.
+   The last selector is kableExtra's scroll box: it has no class, only an inline style. */
+.dataTables_wrapper,
+.html-widget,
+.kable_wrapper,
+.table,
+div[style*="overflow-x: scroll"] { margin-bottom: 40px; }
+
+/* Tab bars need air above and below, otherwise they stick to the text and the table */
+.nav-pills { margin-top: 20px; margin-bottom: 26px; }
+
+p, li { line-height: 1.65; }

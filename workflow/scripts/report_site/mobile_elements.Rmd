@@ -1,0 +1,254 @@
+---
+title: "Mobile elements"
+---
+
+```{r setup, include=FALSE}
+source("_common.R")
+```
+
+This page shows the parts of the genome that can move: either to another position in the same genome, or to
+another bacterium.
+
+## Plasmid types (replicons)
+
+Replicon sequences were searched with **PlasmidFinder** (run through ABRicate). The numbers are the
+percentage of the known replicon sequence found here. A replicon does not necessarily mean a complete plasmid
+is present: it can also be a remnant of one integrated into the chromosome.
+
+```{r abricate_plasmid}
+# Display the summary of plasmid replicons detected by ABRicate, with interactive features for filtering and exporting.
+abricate_plasmid_table <- abricate_summary %>%
+    filter(Database == "PlasmidFinder") %>%
+    select(-NUM_FOUND) %>%
+    # Drop gene columns not found by PlasmidFinder ("." = not found), e.g. AMR genes.
+    select(where(~ !all(as.character(.x) %in% ".")))
+
+# Only the Database column left means no plasmid replicons were found.
+if (ncol(abricate_plasmid_table) > 1) {
+    abricate_plasmid_table %>%
+        kable(caption = "Plasmid replicons detected (% coverage)") %>%
+        kableExtra::kable_styling(
+            bootstrap_options = c("striped", "hover", "condensed"),
+            full_width = TRUE,
+            font_size = 12
+        ) %>%
+        kableExtra::scroll_box(width = "100%")
+} else {
+    cat("No plasmid replicons detected by PlasmidFinder.")
+}
+```
+
+## Plasmid and virus regions
+
+**geNomad** classifies the regions of the assembly as plasmid or virus (usually prophages). The **score** is
+its confidence, from 0 to 1. Its plasmid calls are also what decides, throughout this report, whether a contig
+is treated as a plasmid or as the chromosome.
+
+```{r genomad_results}
+# Display the geNomad detected regions with interactive features for filtering and exporting. If no regions were detected, display a message.
+if (nrow(genomad_regions) > 0) {
+    genomad_regions %>%
+        select(Contig = seq_name, Origin = origin, Position = coordinates, `Length (bp)` = length,
+            Genes = n_genes, Score = score,
+            any_of(c(Taxonomy = "taxonomy", `Conjugation genes` = "conjugation_genes",
+                `Resistance genes` = "amr_genes"))) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(
+                pageLength = 20,
+                dom = "Blfrtip",
+                buttons = c("copy", "csv", "pdf"),
+                scrollX = TRUE
+            ),
+            class = "display"
+        )
+} else {
+    cat("No viral or plasmid regions detected by geNomad.")
+}
+```
+
+
+
+## Insertion sequences (IS elements)
+
+IS elements were detected with **ISEScan**. Both complete and partial elements are reported; partial ones are
+usually remnants that can no longer move on their own. Two elements of the same family flanking a gene can
+mobilise it as a composite transposon.
+
+```{r isescan_results, results='asis'}
+# Summary by IS family. If no IS elements were found, display a message.
+if (nrow(isescan) > 0) {
+    families <- isescan %>% count(family, sort = TRUE) %>% mutate(label = paste0(family, " ×", n)) %>% pull(label)
+    cat(sprintf("**%d IS elements detected:** %s\n\n", nrow(isescan), paste(families, collapse = ", ")))
+} else {
+    cat("No IS elements detected by ISEScan.")
+}
+```
+
+```{r isescan_table}
+# Display the IS elements with interactive features for filtering and exporting.
+if (nrow(isescan) > 0) {
+    isescan %>%
+        select(Contig = seqID, Family = family, Start = isBegin, End = isEnd, Length = isLen,
+            Copies = ncopy4is, Completeness, `TIR length` = irLen, `E-value`) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+}
+```
+
+## Integrons {.tabset .tabset-fade .tabset-pills}
+
+Integrons were detected with **IntegronFinder** and are classified as **complete** (integrase and attC sites),
+**In0** (integrase only) or **CALIN** (attC sites without an integrase, usually what remains after the
+integrase is lost).
+
+### Detected integrons
+
+```{r integron_summary}
+# Display one row per integron. If no integrons were found, display a message.
+if (nrow(integrons) > 0) {
+    integrons %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No integrons detected by IntegronFinder.")
+}
+```
+
+### Parts of the integrons
+
+The individual parts of each integron: the integrase, the insertion sites and the genes carried in the cassettes.
+
+```{r integron_elements}
+# Display all elements (integrase, attC sites, cassette proteins) of the detected integrons.
+if (nrow(integron_elements) > 0) {
+    integron_elements %>%
+        select(Integron = ID_integron, Contig = ID_replicon, Element = element, Start = pos_beg, End = pos_end,
+            Strand = strand, `Element type` = type_elt, Annotation = annotation, `E-value` = evalue) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No integrons detected by IntegronFinder.")
+}
+```
+
+## Elements that transfer themselves to other bacteria {.tabset .tabset-fade .tabset-pills}
+
+Conjugative systems (relaxase, coupling protein and mating pair formation apparatus) and mobilizable elements
+(relaxase only) were detected with **CONJScan** (MacSyFinder models). Systems on contigs not classified as
+plasmids by geNomad are reported as likely **ICE**, or **IME** for relaxase-only systems. **Decayed** systems
+are incomplete remnants. Both model sets are run: the plasmid models, which allow system genes to be further
+apart, for contigs classified as plasmids, the chromosome models for the rest.
+
+### Detected systems
+
+```{r conjscan_systems}
+# Display one row per conjugative system. If no systems were found, display a message.
+if (nrow(conjscan_systems) > 0) {
+    conjscan_systems %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No conjugative systems detected by CONJScan.")
+}
+```
+
+### Genes of the systems
+
+```{r conjscan_genes}
+# Display the genes of the detected conjugative systems.
+if (nrow(conjscan_genes) > 0) {
+    conjscan_genes %>%
+        select(System = sys_id, Type = system_type, `Locus tag` = hit_id, Gene, Product,
+            Component = gene_name, Role = hit_status, Start, End = Stop) %>%
+        datatable(
+            caption = "Genes of the conjugative systems",
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No conjugative systems detected by CONJScan.")
+}
+```
+
+
+
+## Genes found on known plasmids (PLSDB) {.tabset .tabset-fade .tabset-pills}
+
+Every gene of this genome was compared, using the **BLASTn** search program, with **PLSDB**, a collection of
+all published bacterial plasmids. A gene is reported when at least `r report_config[["plsdb"]][["minid"]]`% of
+its sequence matches over at least `r report_config[["plsdb"]][["mincov"]]`% of its length.
+
+A gene that is chromosomal here but known from plasmids elsewhere is a candidate for plasmid-mediated
+transfer. The tables show the host, country and predicted mobility (MOB-suite) of the matching plasmids.
+PLSDB version downloaded on `r plsdb_version`.
+
+```{r plsdb_results, results='asis'}
+# Summary of the PLSDB matches. If no gene matched, display a message.
+if (nrow(plsdb_hits) > 0) {
+    cat(sprintf("**%d genes found on known plasmids** (%d PLSDB plasmids in total).\n\n",
+        n_distinct(plsdb_hits$`Locus Tag`), n_distinct(plsdb_hits$NUCCORE_ACC)))
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```
+
+### One row per gene
+
+```{r plsdb_genes_table}
+# Display one row per gene: number of PLSDB plasmids carrying it, best identity, host genera, countries and mobility.
+if (nrow(plsdb_genes) > 0) {
+    plsdb_genes %>%
+        left_join(bakta_tsv %>% select(`Locus Tag`, Gene, Product), by = "Locus Tag") %>%
+        relocate(Gene, Product, .after = `Locus Tag`) %>%
+        arrange(desc(`PLSDB plasmids`)) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```
+
+### Every matching plasmid
+
+```{r plsdb_hits_table}
+# Display every gene-plasmid match with the plasmid's host, location and typing.
+if (nrow(plsdb_annotated) > 0) {
+    plsdb_annotated %>%
+        arrange(`Locus Tag`, desc(bitscore)) %>%
+        select(`Locus Tag`, Plasmid = NUCCORE_ACC, Description = NUCCORE_Description, Identity = identity,
+            Coverage = coverage, `Host species` = TAXONOMY_species, Location = LOCATION_name,
+            `Replicon type` = `rep_type(s)`, Mobility = predicted_mobility) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+} else {
+    cat("No genes found on PLSDB plasmids.")
+}
+```

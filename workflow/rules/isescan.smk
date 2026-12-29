@@ -12,7 +12,15 @@ rule isescan:
         "../envs/isescan.yaml"
     shell:
         """
-        isescan.py --seqfile {input.fna} --output {params.outdir} --nthread {threads}
+        # Creating temp directory so files would not be overwritten
+        fna=$(realpath {input.fna})
+        outdir=$(realpath -m {params.outdir})
+        tmpdir={resources.tmpdir}/isescan_{wildcards.sample}
+
+        rm -rf "$tmpdir"
+        mkdir -p "$tmpdir"
+        (cd "$tmpdir" && isescan.py --seqfile "$fna" --output "$outdir" --nthread {threads})
+        rm -rf "$tmpdir"
 
         # create empty files when theres no results
         [ -f {output.tsv} ] || touch {output.tsv}

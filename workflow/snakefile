@@ -1,4 +1,5 @@
 import os
+import glob
 
 configfile: "../config/config.yaml"
 
@@ -9,9 +10,7 @@ wildcard_constraints:
 
 rule all:
     input:
-        expand("results/{sample}/rebase/rebase_hits.tsv", sample=SAMPLES.keys()),
-        expand("results/{sample}/plsdb/plsdb_hits.tsv", sample=SAMPLES.keys()),
-        expand("results/{sample}/report.html", sample=SAMPLES.keys())
+        expand("results/{sample}/report", sample=SAMPLES.keys())
 
 include: "rules/input_check.smk"
 

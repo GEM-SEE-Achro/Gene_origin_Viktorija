@@ -1,0 +1,195 @@
+---
+title: "Genes"
+---
+
+```{r setup, include=FALSE}
+source("_common.R")
+```
+
+This page describes the genes found in the genome. Additionally, it covers those that cause antibiotic resistance,
+those that protect the bacterium against viruses, and the restriction-modification enzymes.
+
+## All genes in the genome {.tabset .tabset-fade .tabset-pills}
+
+Finding the genes and describing what they do was done with two tools:
+
+- **Bakta** (version `r bakta_version`, database `r db_version`) finds the genes and other features in the
+  genome — protein-coding genes, tRNAs, rRNAs and other RNAs — and gives each one a name and a product
+  description, that is, what the protein does.
+- **EggNOG-mapper** (version `r emapper_version`) compares each protein with a database of known protein
+  families and adds a functional description and a COG category, which is a broad functional class such as
+  "defense mechanisms" or "mobilome".
+
+Every gene has a **locus tag**, an identifier unique within this genome (e.g. `FBKCGJ_00448`), which is used
+to connect the tables of this report. A **contig** is one continuous piece of the assembled genome.
+
+### Genome overview
+
+Key features of the genome, as reported by Bakta.
+
+```{r bakta_overview}
+# Create a summary table of genome features and display it.
+tibble(
+    Feature = c("Genome length", "GC content", "Coding density", "tRNAs",
+        "tmRNAs", "rRNAs", "ncRNAs", "CDSs", "Pseudogenes",
+        "Hypothetical proteins", "sORFs", "oriCs", "oriVs", "oriTs"),
+    Value = c(genome_length, gc_content, coding_density, n_trna, n_tmrna,
+        n_rrna, n_ncrna, n_cds, n_pseudogenes, n_hypothetical, n_sorf,
+        n_orics, n_orivs, n_orits)
+) %>%
+    datatable(
+        filter   = "none",
+        options  = list(pageLength = 20, dom = "t"),
+        rownames = FALSE,
+        class    = "cell-border stripe hover"
+    )
+```
+
+### All genes
+
+All genes and other features of the genome. The results of both tools are shown side by side and the columns
+are prefixed with `Bakta:` or `EggNOG:` to show where each one comes from. EggNOG-mapper only describes
+protein-coding genes, so `EggNOG:` columns are empty for RNAs and for proteins with no match in its database.
+
+```{r annotation_table}
+# Display the joined Bakta + EggNOG annotation table with interactive features for filtering and exporting.
+bakta_eggnog_combined %>%
+    datatable(
+        caption = "Gene annotation (Bakta + EggNOG-mapper)",
+        filter   = "top",
+        extensions = "Buttons",
+        options  = list(
+            pageLength = 20,
+            dom = "Blfrtip",
+            buttons = c("copy", "csv","pdf"),
+            scrollX = TRUE
+        ),
+        class    = "display"
+    )
+```
+
+## Antibiotic resistance genes
+
+Genes that can make the bacterium resistant to antibiotics were searched with **ABRicate**, which compares the
+genome with three databases of known resistance genes: NCBI AMRFinderPlus, CARD and ResFinder. A gene is
+reported when at least `r abricate_minid`% of its sequence letters match a known resistance gene over at least
+`r abricate_mincov`% of its length.
+
+The same gene is often present in several databases under slightly different names, which is why the table
+below has one column per database. The numbers are the percentage of the known gene that was found here.
+
+```{r abricate_amr}
+# Display the summary of AMR genes detected by ABRicate, excluding plasmid replicons, with interactive features for filtering and exporting.
+abricate_amr_table <- abricate_summary %>%
+    filter(Database != "PlasmidFinder") %>%
+    select(-NUM_FOUND) %>%
+    # Drop gene columns not found by any AMR database ("." = not found), e.g. plasmid replicons.
+    select(where(~ !all(as.character(.x) %in% ".")))
+
+# Only the Database column left means no AMR genes were found.
+if (ncol(abricate_amr_table) > 1) {
+    abricate_amr_table %>%
+        kable(caption = "AMR genes detected by each database (% coverage)") %>%
+        kableExtra::kable_styling(
+            bootstrap_options = c("striped", "hover", "condensed"),
+            full_width = TRUE,
+            font_size = 12
+        ) %>%
+        kableExtra::scroll_box(width = "100%")
+} else {
+    cat("No AMR genes detected by ABRicate.")
+}
+```
+
+## Defense systems against viruses {.tabset .tabset-fade .tabset-pills}
+
+Defense systems were detected with **DefenseFinder**, which
+reports a system only when all of its required genes are found close together in the genome.
+
+### Detected systems
+
+The genes of the detected systems. **Component** is the part of the system that the gene corresponds to, and
+**Type** is the kind of defense system it belongs to.
+
+```{r defensefinder_systems}
+# Display the genes of the detected defense systems with interactive features for filtering and exporting. If no systems were detected, display a message.
+if (nrow(defense_genes_full) > 0) {
+    defense_genes_full %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(
+                pageLength = 20,
+                dom = "Blfrtip",
+                buttons = c("copy", "csv", "pdf"),
+                scrollX = TRUE
+            ),
+            class = "display"
+        )
+} else {
+    cat("No defense systems detected by DefenseFinder.")
+}
+```
+
+### Partial and unassigned matches
+
+Proteins that look like part of a defense system but do not belong to any complete system. They can be remnants
+of systems that have decayed over time, single genes with another function, or weak matches that mean nothing.
+One protein can resemble several components, so it can appear in more than one row.
+
+```{r defensefinder_partial}
+# Display the HMMER hits of proteins not assigned to any defense system. If there are none, display a message.
+if (nrow(defense_hmmer_full) > 0) {
+    defense_hmmer_full %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(
+                pageLength = 20,
+                dom = "Blfrtip",
+                buttons = c("copy", "csv", "pdf"),
+                scrollX = TRUE
+            ),
+            class = "display"
+        )
+} else {
+    cat("No other defense-related hits found.")
+}
+```
+
+## Restriction-modification enzymes
+
+The proteins of this genome were compared with **REBASE**, a database of all known restriction-modification
+enzymes, using the **DIAMOND** search program. A match is kept when at least
+`r report_config[["rebase"]][["minid"]]`% of the sequence matches over at least
+`r report_config[["rebase"]][["mincov"]]`% of the protein.
+REBASE version downloaded on `r rebase_version`.
+
+```{r rebase_results, results='asis'}
+# Summary of the REBASE matches. If no protein matched, display a message.
+if (nrow(rebase_hits) > 0) {
+    cat(sprintf("**%d proteins matched REBASE enzymes** (%d matches in total).\n\n",
+        n_distinct(rebase_hits$`Locus Tag`), nrow(rebase_hits)))
+} else {
+    cat("No proteins matched REBASE enzymes.")
+}
+```
+
+```{r rebase_table}
+# Display all REBASE matches with Bakta annotation, sorted by gene and match quality.
+if (nrow(rebase_hits) > 0) {
+    rebase_hits %>%
+        left_join(bakta_tsv %>% select(`Locus Tag`, Gene, Product), by = "Locus Tag") %>%
+        mutate(`In DefenseFinder system` = if_else(`Locus Tag` %in% defense_genes_full$`Locus Tag`, "yes", "no")) %>%
+        arrange(`Locus Tag`, desc(bitscore)) %>%
+        select(`Locus Tag`, Gene, Product, `REBASE enzyme` = enzyme, `Enzyme type` = enzyme_type,
+            Organism = organism, Identity = identity, Coverage = coverage, `E-value` = evalue,
+            `In DefenseFinder system`) %>%
+        datatable(
+            filter = "top",
+            extensions = "Buttons",
+            options = list(pageLength = 20, dom = "Blfrtip", buttons = c("copy", "csv", "pdf"), scrollX = TRUE),
+            class = "display"
+        )
+}
+```

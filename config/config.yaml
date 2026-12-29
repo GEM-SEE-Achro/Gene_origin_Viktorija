@@ -3,6 +3,11 @@
 input_type: "fasta"
 samples:
   DES1: "../../dataset_1/DES1.fa"
+  Liners_D4: "../../dataset_1/Liners_genomes_Mildai/D4/D4.fna"
+  Liners_D8: "../../dataset_1/Liners_genomes_Mildai/D8/D8.fna"
+  Liners_U2: "../../dataset_1/Liners_genomes_Mildai/U2/U2.fna"
+  Liners_U5: "../../dataset_1/Liners_genomes_Mildai/U5/U5.fna"
+  Liners_U20: "../../dataset_1/Liners_genomes_Mildai/U20/U20.fna"
   #e_faecium_AV10_2: "../../dataset_1/e_faecium/AV10/plasmids/AV10_2.fa"
   #e_faecium_AV10_3: "../../dataset_1/e_faecium/AV10/plasmids/AV10_3.fa"
   #e_faecium_AV10_4: "../../dataset_1/e_faecium/AV10/plasmids/AV10_4.fa"
